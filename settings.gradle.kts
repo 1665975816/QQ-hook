@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "QQ-hook"
 include(":app")
+include(":libxposed-api")
