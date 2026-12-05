@@ -1,68 +1,73 @@
 package com.example.module;
 
-import android.annotation.SuppressLint;
-
+import android.app.ActivityManager;
 import androidx.annotation.NonNull;
-
+import java.lang.reflect.Method;
+import java.util.List;
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
+import io.github.libxposed.api.annotations.AfterInvocation;
+import io.github.libxposed.api.annotations.BeforeInvocation;
+import io.github.libxposed.api.annotations.XposedHooker;
 
-/**
- * This is the entry point class for the Xposed module.
- * Customization suggestions:
- * 1. Change the package name `com.example.module` to your own.
- * 2. Add your Hook logic in `onSystemServerStarting`, `onPackageLoaded`, or `onPackageReady`.
- */
-@SuppressLint({"PrivateApi", "BlockedPrivateApi"})
 public class MainModule extends XposedModule {
 
-    @Override
-    public void onSystemServerStarting(@NonNull SystemServerStartingParam param) {
-        // Add Hook logic for System Server here
-        // For example:
-        // try {
-        //     var classLoader = param.getClassLoader();
-        //     var clazz = classLoader.loadClass("com.android.server.wm.WindowManagerService");
-        //     var method = clazz.getDeclaredMethod("exampleMethod");
-        //     hook(method).intercept(new ExampleHooker());
-        // } catch (Throwable t) {
-        //     log(android.util.Log.ERROR, "MainModule", "Hook failed", t);
-        // }
+    public MainModule(@NonNull XposedInterface base, @NonNull ModuleLoadedParam param) {
+        super(base, param);
     }
 
     @Override
     public void onPackageLoaded(@NonNull PackageLoadedParam param) {
-        // Called when the default classloader is ready, before AppComponentFactory instantiation.
-        // Note: getClassLoader() is NOT available here. Use onPackageReady() for classloader access.
-        // if (param.getPackageName().equals("com.target.package")) {
-        //     // ...
-        // }
+        super.onPackageLoaded(param);
+        if (!"com.tencent.mobileqq".equals(param.getPackageName())) {
+            return;
+        }
+
+        // 1. 伪造进程重要性为前台 (IMPORTANCE_FOREGROUND = 100)
+        try {
+            Method getProcessesMethod = ActivityManager.class.getDeclaredMethod("getRunningAppProcesses");
+            hook(getProcessesMethod, ProcessHooker.class);
+        } catch (Throwable t) {
+            log("Hook getRunningAppProcesses failed", t);
+        }
+
+        // 2. 拦截 QQ 内部前后台管理器 mqq.app.Foreground 的切后台方法
+        try {
+            Class<?> foregroundClass = param.getClassLoader().loadClass("mqq.app.Foreground");
+            for (Method method : foregroundClass.getDeclaredMethods()) {
+                String name = method.getName();
+                if ("onPause".equals(name) || "onStop".equals(name)) {
+                    hook(method, SkipMethodHooker.class);
+                }
+            }
+        } catch (Throwable t) {
+            log("Hook mqq.app.Foreground skipped", t);
+        }
     }
 
-    @Override
-    public void onPackageReady(@NonNull PackageReadyParam param) {
-        // Called after AppComponentFactory has created the app classloader.
-        // Use param.getClassLoader() here to load and hook target classes.
-        // if (param.getPackageName().equals("com.target.package")) {
-        //     var classLoader = param.getClassLoader();
-        //     // ...
-        // }
+    @XposedHooker
+    public static class ProcessHooker implements Hooker {
+        @AfterInvocation
+        public static void after(@NonNull AfterHookCallback callback) {
+            @SuppressWarnings("unchecked")
+            List<ActivityManager.RunningAppProcessInfo> list =
+                    (List<ActivityManager.RunningAppProcessInfo>) callback.getResult();
+            if (list != null) {
+                for (ActivityManager.RunningAppProcessInfo info : list) {
+                    if ("com.tencent.mobileqq".equals(info.processName)) {
+                        info.importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+                        info.importanceReasonCode = 0;
+                    }
+                }
+            }
+        }
     }
 
-    /**
-     * This is a simple Hooker example using the OkHttp-style interceptor chain.
-     */
-    private static class ExampleHooker implements XposedInterface.Hooker {
-        @Override
-        public Object intercept(@NonNull XposedInterface.Chain chain) throws Throwable {
-            // Logic to execute before method execution
-
-            // Call the next interceptor in the chain (or the original method)
-            Object result = chain.proceed();
-
-            // Logic to execute after method execution
-
-            return result;
+    @XposedHooker
+    public static class SkipMethodHooker implements Hooker {
+        @BeforeInvocation
+        public static void before(@NonNull BeforeHookCallback callback) {
+            callback.returnAndSkip(null);
         }
     }
 }
