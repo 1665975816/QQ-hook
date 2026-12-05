@@ -15,7 +15,7 @@ jobs:
       - name: Clone libxposed-api
         run: |
           rm -rf libxposed-api
-          git clone --depth=1 https://github.com libxposed-api
+          git clone --depth=1 https://github.com/libxposed/api.git  libxposed-api
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
